@@ -17,6 +17,12 @@ class DeeplTranslate
 
     protected $formalitySupported = ['DE', 'PL', 'FR', 'IT', 'ES'];
 
+    /**
+     * Codes users pick that DeepL knows under another code.
+     * "UA" is the country code of Ukraine; the language code DeepL expects is "UK".
+     */
+    public const LANGUAGE_ALIASES = ['UA' => 'UK'];
+
     public function __construct()
     {
         $this->translator = new DeepLClient(env('DEEPL_API_KEY'));
@@ -36,7 +42,7 @@ class DeeplTranslate
     public function translate(string $text, string $targetLang = 'EN-US'): TextResult
     {
         $options = [];
-        $targetLang = strtoupper($targetLang);
+        $targetLang = self::normalizeLanguage($targetLang);
 
         // deepl-php 2.x rejects unknown option keys and sends values verbatim,
         // so always use the library constants here.
@@ -60,6 +66,29 @@ class DeeplTranslate
 
         // Translate with DeepL, it returns a \DeepL\TextResult object;
         return $this->translator->translateText($html, null, $targetLang, $options);
+    }
+
+    /**
+     * DeepL target language code for a code stored or chosen by users.
+     */
+    public static function normalizeLanguage(string $language): string
+    {
+        $language = strtoupper($language);
+
+        return self::LANGUAGE_ALIASES[$language] ?? $language;
+    }
+
+    /**
+     * Whether the detected source language already is the target language.
+     *
+     * DeepL reports source languages lowercase and without region ("en"),
+     * while targets may carry one ("EN-US"), so only the base language counts.
+     */
+    public static function isSameLanguage(string $detectedSourceLang, string $targetLang): bool
+    {
+        $base = fn (string $code) => strtolower(explode('-', $code)[0]);
+
+        return $base($detectedSourceLang) === $base(self::normalizeLanguage($targetLang));
     }
 
     /**

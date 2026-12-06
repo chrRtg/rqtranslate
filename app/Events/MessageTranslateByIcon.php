@@ -104,7 +104,7 @@ class MessageTranslateByIcon extends EventListener
         $translationResult = $deepl->translate($message->content, $targetLang);
 
         // Do not answer with a "translation" into the language the message is already in.
-        if ($translationResult->detectedSourceLang === $targetLang) {
+        if (DeeplTranslate::isSameLanguage($translationResult->detectedSourceLang, $targetLang)) {
             return;
         }
 
