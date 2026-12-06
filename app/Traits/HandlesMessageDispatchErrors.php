@@ -2,31 +2,39 @@
 
 namespace App\Traits;
 
+use App\Discord\Messages;
+use Discord\Parts\Channel\Message;
+use Discord\Parts\Interactions\Interaction;
 use React\Promise\PromiseInterface;
 use Throwable;
 
+/**
+ * Requires the using class to provide `$this->discord` and `$this->logger`.
+ */
 trait HandlesMessageDispatchErrors
 {
     /**
      * Execute a Discord message dispatch operation safely and log meaningful errors.
      *
-     * @param callable():mixed $dispatch
-     * @param string $operation
-     * @param array<string,mixed> $context
-     * @return mixed
+     * Catches both exceptions thrown while building the request and rejected promises.
+     *
+     * @param  callable():mixed  $dispatch
+     * @param  array<string, mixed>  $context
      */
-    protected function safeMessageDispatch(callable $dispatch, string $operation = 'dispatch', array $context = [])
+    protected function safeMessageDispatch(callable $dispatch, string $operation = 'dispatch', array $context = []): mixed
     {
         try {
             $result = $dispatch();
         } catch (Throwable $exception) {
             $this->logMessageDispatchError($operation, $exception, $context);
+
             return null;
         }
 
-        if ($result instanceof PromiseInterface || (is_object($result) && method_exists($result, 'otherwise'))) {
-            return $result->otherwise(function (Throwable $exception) use ($operation, $context) {
+        if ($result instanceof PromiseInterface) {
+            return $result->catch(function (Throwable $exception) use ($operation, $context) {
                 $this->logMessageDispatchError($operation, $exception, $context);
+
                 return null;
             });
         }
@@ -35,27 +43,32 @@ trait HandlesMessageDispatchErrors
     }
 
     /**
-     * Log message dispatch errors in a consistent, meaningful format.Summary of logMessageDispatchError
+     * Tell the user something: interactions get an ephemeral response,
+     * messages get a message in their channel.
      *
-     * @param string $operation
-     * @param Throwable $exception
-     * @param array $context
-     * @return void
+     * @param  array<string, mixed>  $context
+     */
+    protected function notify(Interaction|Message $target, string $text, string $operation, array $context = []): ?PromiseInterface
+    {
+        return $this->safeMessageDispatch(
+            fn () => $target instanceof Interaction
+                ? $target->respondWithMessage(Messages::notice($this->discord, $text), true)
+                : $target->channel->sendMessage(Messages::notice($this->discord, $text)),
+            $operation,
+            $context,
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $context
      */
     protected function logMessageDispatchError(string $operation, Throwable $exception, array $context = []): void
     {
-        $payload = [
+        $this->logger->error('Discord message dispatch failed', [
             'source' => static::class,
             'operation' => $operation,
             'error' => $exception->getMessage(),
             'context' => $context,
-        ];
-
-        if (method_exists($this, 'console')) {
-            $this->console()->error('Discord message dispatch failed: ' . var_export($payload, true));
-            return;
-        }
-
-        error_log('Discord message dispatch failed: ' . var_export($payload, true));
+        ]);
     }
 }

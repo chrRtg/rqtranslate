@@ -17,6 +17,12 @@ class DeeplTranslate
 
     protected $formalitySupported = ['DE', 'PL', 'FR', 'IT', 'ES'];
 
+    /**
+     * Codes users pick that DeepL knows under another code.
+     * "UA" is the country code of Ukraine; the language code DeepL expects is "UK".
+     */
+    public const LANGUAGE_ALIASES = ['UA' => 'UK'];
+
     public function __construct()
     {
         $this->translator = new DeepLClient(env('DEEPL_API_KEY'));
@@ -28,15 +34,11 @@ class DeeplTranslate
      * While the input is Discord Markdown, we will convert it to HTML for better translation results.
      * The output from DeepL will be in HTML format, which has to be concerted back to Markdown for Discord.
      * This needs to happen in the method calling this one.
-     *
-     * @param string $text
-     * @param string $targetLang
-     * @return \DeepL\TextResult
      */
     public function translate(string $text, string $targetLang = 'EN-US'): TextResult
     {
         $options = [];
-        $targetLang = strtoupper($targetLang);
+        $targetLang = self::normalizeLanguage($targetLang);
 
         // deepl-php 2.x rejects unknown option keys and sends values verbatim,
         // so always use the library constants here.
@@ -56,17 +58,37 @@ class DeeplTranslate
 
         $html = $converter->convert($text)->getContent();
 
-        //echo 'Sanitized Text: ' . $html . PHP_EOL;
+        // echo 'Sanitized Text: ' . $html . PHP_EOL;
 
         // Translate with DeepL, it returns a \DeepL\TextResult object;
         return $this->translator->translateText($html, null, $targetLang, $options);
     }
 
     /**
-     * Convert translated HTML back to Markdown for Discord.
+     * DeepL target language code for a code stored or chosen by users.
+     */
+    public static function normalizeLanguage(string $language): string
+    {
+        $language = strtoupper($language);
+
+        return self::LANGUAGE_ALIASES[$language] ?? $language;
+    }
+
+    /**
+     * Whether the detected source language already is the target language.
      *
-     * @param string $html
-     * @return string
+     * DeepL reports source languages lowercase and without region ("en"),
+     * while targets may carry one ("EN-US"), so only the base language counts.
+     */
+    public static function isSameLanguage(string $detectedSourceLang, string $targetLang): bool
+    {
+        $base = fn (string $code) => strtolower(explode('-', $code)[0]);
+
+        return $base($detectedSourceLang) === $base(self::normalizeLanguage($targetLang));
+    }
+
+    /**
+     * Convert translated HTML back to Markdown for Discord.
      */
     public function htmlToDiscordMarkdown(string $html): string
     {
@@ -76,7 +98,7 @@ class DeeplTranslate
             'hard_break' => true,   // Use GFM style line breaks
             'italic_style' => '_',  // Discord prefers _ for italics sometimes
             'bold_style' => '**',
-            'header_style'=>'atx',  // Use ATX style headers (e.g., # Header)
+            'header_style' => 'atx',  // Use ATX style headers (e.g., # Header)
         ]);
 
         return $converter->convert($html);
@@ -84,8 +106,6 @@ class DeeplTranslate
 
     /**
      * Get the current usage of the DeepL API.
-     *
-     * @return Usage
      */
     public function getUsage(): Usage
     {

@@ -1,8 +1,13 @@
 /vendor
-/builds
 /storage
-/.laracord
 *.sqlite
 .env
 .env.prod
+.phpunit.cache
+bot.log
+bot.pid
 rqtranslate.code-workspace
+
+# left over from the Laracord based version
+/.laracord
+/builds

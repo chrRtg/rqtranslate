@@ -2,35 +2,32 @@
 
 namespace App\SlashCommands;
 
-use Discord\Parts\Interactions\Interaction;
-use Discord\Parts\Interactions\Command\Option;
+use App\Discord\CommandOptions;
+use App\Discord\SlashCommand;
 use App\Models\ChannelTranslate;
 use App\Traits\CheckBotChannelWritePermission;
 use App\Traits\CheckServerPermission;
-use Laracord\Commands\SlashCommand;
+use Discord\Parts\Application\Command\Option;
+use Discord\Parts\Interactions\Interaction;
 
+/**
+ * /rq-channel-translate: choose the translation mode of the current channel.
+ *
+ * - status: show the current mode
+ * - on:     translate by flag emoji reaction
+ * - off:    no translation
+ * - auto:   translate every message into another channel
+ */
 class RqChannelTranslate extends SlashCommand
 {
-    /**
-     * The command name.
-     *
-     * @var string
-     */
-    protected $name = 'rq-channel-translate';
+    use CheckBotChannelWritePermission;
+    use CheckServerPermission;
 
-    /**
-     * The command description.
-     *
-     * @var string
-     */
-    protected $description = 'Enable or disable automatic translation for the current channel.';
+    protected string $name = 'rq-channel-translate';
 
-    /**
-     * The command options.
-     *
-     * @var array
-     */
-    protected $options = [
+    protected string $description = 'Enable or disable automatic translation for the current channel.';
+
+    protected array $options = [
         [
             'name' => 'status',
             'description' => 'View the current translation status for this channel.',
@@ -77,226 +74,111 @@ class RqChannelTranslate extends SlashCommand
     ];
 
     /**
-     * The permissions required to use the command.
+     * Supported target language codes for autotranslate.
      *
-     * @var array
+     * @var list<string>
      */
-    protected $permissions = [];
+    protected array $supportedLanguages = ['EN-US', 'FR', 'ES', 'PL', 'IT', 'UA', 'DE'];
 
-    /**
-     * Indicates whether the command requires admin permissions.
-     *
-     * @var bool
-     */
-    protected $admin = false;
-
-    /**
-     * Indicates whether the command should be displayed in the commands list.
-     *
-     * @var bool
-     */
-    protected $hidden = false;
-
-    /**
-     * supported language codes for translation
-     * @var array
-     */
-    protected $supported_languages = ['EN-US', 'FR', 'ES', 'PL', 'IT', 'UA', 'DE'];
-
-    /**
-     * Handle the slash command.
-     *
-     * @param  \Discord\Parts\Interactions\Interaction  $interaction
-     * @return mixed
-     */
-
-    use CheckServerPermission;
-    use CheckBotChannelWritePermission;
-
-    /**
-     * Handle the command.
-     * Enable or disable automatic translation for the current channel based on the provided subcommand and options.
-     * - If the "status" subcommand is used, reply with the current autotranslate status for this channel.
-     * - If the "off" subcommand is used, disable autotranslate for this channel and reply with a confirmation message.
-     * - If the "on" subcommand is used, enable autotranslate for this channel to the specified target channel and language, and reply with a confirmation message.
-     * @param mixed $interaction
-    * @return mixed
-     */
-    public function handle($interaction)
+    public function handle(Interaction $interaction, CommandOptions $options): mixed
     {
-
-        if (!$this->isDiscordAllowed($interaction)) {
-            return \React\Promise\resolve(null);
+        if (! $this->isDiscordAllowed($interaction)) {
+            return null;
         }
 
-        // check in Table ChannelTranslate if there is an entry for the current channel_id and for the current diccord Server (guild_id),
+        return match ($options->subcommand()) {
+            'status' => $this->status($interaction),
+            'off' => $this->disable($interaction),
+            'on' => $this->enableReactionMode($interaction),
+            'auto' => $this->enableAutoMode($interaction, $options),
+            default => $this->reply(
+                $interaction,
+                'Invalid subcommand or missing channel option. Please use /rq-channel-translate with a valid subcommand and options.',
+                'unknown',
+                ephemeral: false,
+            ),
+        };
+    }
+
+    private function status(Interaction $interaction): mixed
+    {
         $channelTranslate = ChannelTranslate::where('channel_id', $interaction->channel_id)
             ->where('guild_id', $interaction->guild_id)
             ->first();
 
-        if (array_key_exists('status', $this->value())) {
-            /**
-             *
-             * handle the "status" subcommand, reply with the current autotranslate status for this channel
-             *
-             */
-            if ($channelTranslate) {
-                // get the name of the target channel and the target language from the database and include it in the response message
-                // and create a meaningful message like "Automatic translation to #general in DE is currently enabled for this channel."
-                $channel = $this->discord->getChannel($channelTranslate->target_channel_id);
-                if (!$channel) {
-                    return $this->safeMessageDispatch(
-                        fn () => $this->message('Target channel not found.')->reply($interaction, ephemeral: true),
-                        'reply',
-                        ['command' => $this->name, 'subcommand' => 'status', 'guild_id' => $interaction->guild_id]
-                    );
-                }
-                $to_channel_name = $channel->name;
-                $to_language = $channelTranslate->target_language;
+        if (! $channelTranslate) {
+            return $this->reply($interaction, 'Translation is currently disabled for this channel.', 'status');
+        }
 
-                // check if autotranslate is enabled for this channel,
-                if ($channelTranslate->autotranslate) {
-                    if (! $this->botCanWriteToChannel($channelTranslate->target_channel_id)) {
-                        return $this->safeMessageDispatch(
-                            fn () => $this
-                                ->message('Automatic translation to #' . $to_channel_name . ' in ' . $to_language . ' is configured, but I currently cannot write there. Please grant me "View Channel" and "Send Messages" permissions.')
-                                ->reply($interaction, ephemeral: true),
-                            'reply',
-                            ['command' => $this->name, 'subcommand' => 'status', 'guild_id' => $interaction->guild_id]
-                        );
-                    }
+        if (! $channelTranslate->autotranslate) {
+            return $this->reply($interaction, 'Translation by emoji flag reaction is currently enabled for this channel.', 'status');
+        }
 
-                    return $this->safeMessageDispatch(
-                        fn () => $this
-                            ->message('Automatic translation to #' . $to_channel_name . ' in ' . $to_language . ' is currently enabled for this channel.')
-                            ->reply($interaction, ephemeral: true),
-                        'reply',
-                        ['command' => $this->name, 'subcommand' => 'status', 'guild_id' => $interaction->guild_id]
-                    );
-                } else {
-                    return $this->safeMessageDispatch(
-                        fn () => $this
-                            ->message('Translation by emoji flag reaction is currently enabled for this channel.')
-                            ->reply($interaction, ephemeral: true),
-                        'reply',
-                        ['command' => $this->name, 'subcommand' => 'status', 'guild_id' => $interaction->guild_id]
-                    );
-                }
+        $channel = $this->discord->getChannel($channelTranslate->target_channel_id);
+        if (! $channel) {
+            return $this->reply($interaction, 'Target channel not found.', 'status');
+        }
 
-            } else {
-                // no autotranslation entry for this channel, reply with a message like "Automatic translation is disabled for this channel."
-                return $this->safeMessageDispatch(
-                    fn () => $this
-                        ->message('Translation is currently disabled for this channel.')
-                        ->reply($interaction, ephemeral: true),
-                    'reply',
-                    ['command' => $this->name, 'subcommand' => 'status', 'guild_id' => $interaction->guild_id]
-                );
-            }
-        } else if (array_key_exists('off', $this->value())) {
-            /**
-             *
-             * handle the "off" subcommand, disable autotranslate for this channel and reply with a confirmation message
-             *
-             */
+        $target = "#{$channel->name} in {$channelTranslate->target_language}";
 
-            // remove the entry from the database
-            ChannelTranslate::where('channel_id', $interaction->channel_id)
-                ->where('guild_id', $interaction->guild_id)
-                ->delete();
-
-            return $this->safeMessageDispatch(
-                fn () => $this
-                    ->message('Automatic translation is now disabled for this channel.')
-                    ->reply($interaction, ephemeral: true),
-                'reply',
-                ['command' => $this->name, 'subcommand' => 'off', 'guild_id' => $interaction->guild_id]
-            );
-        } else if (array_key_exists('on', $this->value())) {
-            /**
-             *
-             * handle the "on" subcommand, enable autotranslate for this channel and reply with a confirmation message
-             *
-             */
-
-            $this->enableChannelTranslation($interaction->guild_id, $interaction->channel_id);
-
-            return $this->safeMessageDispatch(
-                fn () => $this
-                    ->message('Translation by emoji flag reaction is now enabled for this channel.')
-                    ->reply($interaction, ephemeral: true),
-                'reply',
-                ['command' => $this->name, 'subcommand' => 'on', 'guild_id' => $interaction->guild_id]
-            );
-        } else if (array_key_exists('auto', $this->value()) && $this->value('auto.channel')) {
-            /**
-             *
-             * enable autotranslate for this channel to the specified target channel and language, and reply with a confirmation message.
-             *
-             */
-
-            $target_channel_id = $this->value('auto.channel');
-            if (! $this->ensureBotCanWriteToChannel($target_channel_id, $interaction)) {
-                return \React\Promise\resolve(null);
-            }
-
-            $target_language = strtoupper($this->value('auto.language'));
-            if (!in_array($target_language, $this->supported_languages)) {
-                return $this->safeMessageDispatch(
-                    fn () => $this
-                        ->message('Unsupported language. Supported languages are: ' . implode(', ', $this->supported_languages))
-                        ->reply($interaction, ephemeral: true),
-                    'reply',
-                    ['command' => $this->name, 'subcommand' => 'auto', 'guild_id' => $interaction->guild_id]
-                );
-            }
-
-            // add entry to the database with the channel_id, guild_id and target_channel_id
-            $this->enableAutomaticChannelTranslation($interaction->guild_id, $interaction->channel_id, $target_channel_id, $target_language);
-
-            // respond with a confirmation message including the name of the target channel and the target language
-            $to_channel_name = $this->discord->getChannel($target_channel_id)->name;
-            return $this->safeMessageDispatch(
-                fn () => $this
-                    ->message('Automatic translation to #' . $to_channel_name . ' in ' . $target_language . ' is now enabled for this channel.')
-                    ->reply($interaction, ephemeral: true),
-                'reply',
-                ['command' => $this->name, 'subcommand' => 'auto', 'guild_id' => $interaction->guild_id]
+        if (! $this->botCanWriteToChannel($channelTranslate->target_channel_id)) {
+            return $this->reply(
+                $interaction,
+                "Automatic translation to {$target} is configured, but I currently cannot write there. Please grant me \"View Channel\" and \"Send Messages\" permissions.",
+                'status',
             );
         }
 
-        // fallback if no valid subcommand or options were provided
-        return $this->safeMessageDispatch(
-            fn () => $this
-                ->message('Invalid subcommand or missing channel option. Please use /rq-channel-autotranslate with a valid subcommand and options.')
-                ->reply($interaction),
-            'reply',
-            ['command' => $this->name, 'subcommand' => 'unknown', 'guild_id' => $interaction->guild_id]
-        );
+        return $this->reply($interaction, "Automatic translation to {$target} is currently enabled for this channel.", 'status');
     }
 
-    /**
-     * Enable automatic channel translation from one channel to another.
-     * if there is already a record for the same guild_id and channel_id, update the target_channel_id
-     * @param string $guild_id
-     * @param string $source_channel_id
-     * @param string $target_channel_id
-     * @return ChannelTranslate
-     */
-    private function enableAutomaticChannelTranslation(string $guild_id, string $source_channel_id, string $target_channel_id, string $target_language = 'DE'): ChannelTranslate
+    private function disable(Interaction $interaction): mixed
     {
-        // create a record in the database with the guild_id, channel_id and target_channel_id, if there is already a record for the same guild_id and channel_id, update the target_channel_id
-        return ChannelTranslate::updateOrCreate(
-            ['guild_id' => $guild_id, 'channel_id' => $source_channel_id],
-            ['target_channel_id' => $target_channel_id, 'target_language' => $target_language, 'autotranslate' => true]
-        );
+        ChannelTranslate::where('channel_id', $interaction->channel_id)
+            ->where('guild_id', $interaction->guild_id)
+            ->delete();
+
+        return $this->reply($interaction, 'Automatic translation is now disabled for this channel.', 'off');
     }
 
-    private function enableChannelTranslation(string $guild_id, string $source_channel_id): ChannelTranslate
+    private function enableReactionMode(Interaction $interaction): mixed
     {
-        return ChannelTranslate::updateOrCreate(
-            ['guild_id' => $guild_id, 'channel_id' => $source_channel_id],
-            ['target_channel_id' => $source_channel_id, 'target_language' => 'DE', 'autotranslate' => false]
+        // In reaction mode the target channel is the channel itself and the language is unused.
+        ChannelTranslate::updateOrCreate(
+            ['guild_id' => $interaction->guild_id, 'channel_id' => $interaction->channel_id],
+            ['target_channel_id' => $interaction->channel_id, 'target_language' => 'DE', 'autotranslate' => false],
+        );
+
+        return $this->reply($interaction, 'Translation by emoji flag reaction is now enabled for this channel.', 'on');
+    }
+
+    private function enableAutoMode(Interaction $interaction, CommandOptions $options): mixed
+    {
+        $targetChannelId = (string) $options->get('auto.channel', '');
+        if ($targetChannelId === '' || ! $this->ensureBotCanWriteToChannel($targetChannelId, $interaction)) {
+            return null;
+        }
+
+        $targetLanguage = strtoupper((string) $options->get('auto.language', ''));
+        if (! in_array($targetLanguage, $this->supportedLanguages, true)) {
+            return $this->reply(
+                $interaction,
+                'Unsupported language. Supported languages are: '.implode(', ', $this->supportedLanguages),
+                'auto',
+            );
+        }
+
+        ChannelTranslate::updateOrCreate(
+            ['guild_id' => $interaction->guild_id, 'channel_id' => $interaction->channel_id],
+            ['target_channel_id' => $targetChannelId, 'target_language' => $targetLanguage, 'autotranslate' => true],
+        );
+
+        $targetName = $this->discord->getChannel($targetChannelId)?->name ?? $targetChannelId;
+
+        return $this->reply(
+            $interaction,
+            "Automatic translation to #{$targetName} in {$targetLanguage} is now enabled for this channel.",
+            'auto',
         );
     }
 }

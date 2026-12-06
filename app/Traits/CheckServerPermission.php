@@ -2,41 +2,39 @@
 
 namespace App\Traits;
 
-use Illuminate\Support\Facades\Config;
+use App\Models\GuildRegistered;
+use Discord\Parts\Channel\Message;
+use Discord\Parts\Interactions\Interaction;
 
+/**
+ * Only guilds registered with /rq-register-server may use the bot.
+ *
+ * Requires HandlesMessageDispatchErrors (provided by the Discord base classes).
+ */
 trait CheckServerPermission
 {
-    use HandlesMessageDispatchErrors;
-
     /**
-     * Determine if the user or environment is allowed to run this action.
+     * Whether the guild of the message, reaction or interaction is registered.
+     * Unless $quiet, the user is told when it is not.
      */
-    public function isDiscordAllowed($messageOrInteraction, $quiet = false): bool
+    public function isDiscordAllowed(object $messageOrInteraction, bool $quiet = false): bool
     {
-        // check if messageOrInteraction->guild_id is in database GuildRegistered as dicord_id
-        if (\App\Models\GuildRegistered::where('guild_id', $messageOrInteraction->guild_id)->exists()) {
+        if (GuildRegistered::where('guild_id', $messageOrInteraction->guild_id)->exists()) {
             return true;
         }
 
-        if (!$quiet) {
-            $this->notifyUnauthorized($messageOrInteraction);
+        if (! $quiet && ($messageOrInteraction instanceof Interaction || $messageOrInteraction instanceof Message)) {
+            $this->notify(
+                $messageOrInteraction,
+                '⚠️ Your server is not registered to use this.',
+                'unauthorized_notify',
+                [
+                    'guild_id' => $messageOrInteraction->guild_id,
+                    'channel_id' => $messageOrInteraction->channel_id,
+                ],
+            );
         }
+
         return false;
-    }
-
-    protected function notifyUnauthorized($action): void
-    {
-        $text = "⚠️ You're server is not registered to use this.";
-
-        $this->safeMessageDispatch(
-            fn () => method_exists($action, 'reply')
-                ? $action->reply($text, ephemeral: true)
-                : $action->channel->sendMessage($text),
-            'unauthorized_notify',
-            [
-                'guild_id' => $action->guild_id ?? null,
-                'channel_id' => $action->channel_id ?? null,
-            ]
-        );
     }
 }
