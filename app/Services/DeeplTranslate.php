@@ -2,8 +2,11 @@
 
 namespace App\Services;
 
-use DeepL\Translator;
+use DeepL\DeepLClient;
+use DeepL\Formality;
+use DeepL\SentenceSplittingMode;
 use DeepL\TextResult;
+use DeepL\TranslateTextOptions;
 use DeepL\Usage;
 use League\CommonMark\CommonMarkConverter;
 use League\HTMLToMarkdown\HtmlConverter;
@@ -16,7 +19,7 @@ class DeeplTranslate
 
     public function __construct()
     {
-        $this->translator = new Translator(env('DEEPL_API_KEY'));
+        $this->translator = new DeepLClient(env('DEEPL_API_KEY'));
     }
 
     /**
@@ -35,12 +38,14 @@ class DeeplTranslate
         $options = [];
         $targetLang = strtoupper($targetLang);
 
-        $options['tag_handling'] = 'html';
-        $options['preserve_formatting'] = true;
-        $options['split_sentences'] = 'nonewlines';
+        // deepl-php 2.x rejects unknown option keys and sends values verbatim,
+        // so always use the library constants here.
+        $options[TranslateTextOptions::TAG_HANDLING] = 'html';
+        $options[TranslateTextOptions::PRESERVE_FORMATTING] = true;
+        $options[TranslateTextOptions::SPLIT_SENTENCES] = SentenceSplittingMode::NO_NEWLINES;
 
         if (in_array($targetLang, $this->formalitySupported)) {
-            $options['formality'] = 'less';
+            $options[TranslateTextOptions::FORMALITY] = Formality::LESS;
         }
 
         // Convert Discord Markdown to HTML for better translation results

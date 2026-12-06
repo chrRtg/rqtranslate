@@ -75,6 +75,12 @@ class MessageTranslateByIcon extends Event
         // Fetch the original message
         $channel->messages->fetch($reaction->message_id)->then(
             function ($message) use ($discord, $reaction, $target_lang) {
+                // nothing to translate (attachment/embed-only message);
+                // deepl-php 2.x throws an InvalidArgumentException for empty texts
+                if (trim((string) $message->content) === '') {
+                    return;
+                }
+
                 // Translate the message
                 $deepl = new \App\Services\DeeplTranslate();
                 $translationResult = $deepl->translate($message->content, $target_lang);

@@ -39,6 +39,12 @@ class MessageSent extends Event
             return;
         }
 
+        // messages with only attachments/embeds/stickers have no text to translate;
+        // deepl-php 2.x throws an InvalidArgumentException for empty texts
+        if (trim((string) $message->content) === '') {
+            return;
+        }
+
         // translate the message content using DeepL API
         $deepl = new \App\Services\DeeplTranslate();
         $translationResult = $deepl->translate($message->content, $autotranslateEntry->target_language);
