@@ -222,5 +222,4 @@ Newest first. Add new entries at the top.
 
 - `MessageSent` / `MessageTranslateByIcon` call DeepL synchronously inside the event loop.
   A slow DeepL response blocks the bot for that time. An async HTTP client would fix it.
-- `LICENSE.md` still carries the copyright line of the Laracord skeleton (Brandon Nifong).
 - Ideas: more languages and flags, per-guild usage statistics, an `/rq-translate` message context menu.

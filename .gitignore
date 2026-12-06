@@ -1,5 +1,4 @@
 /vendor
-/storage
 *.sqlite
 .env
 .env.prod
@@ -7,7 +6,3 @@
 bot.log
 bot.pid
 rqtranslate.code-workspace
-
-# left over from the Laracord based version
-/.laracord
-/builds
