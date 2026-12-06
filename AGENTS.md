@@ -17,41 +17,55 @@ Discord bot that translates messages with the DeepL API, in two modes per channe
 Only **registered guilds** may use the bot. A guild registers itself with
 `/rq-register-server register rq-key:<REGISTER_TOKEN>`.
 
+The repository is public and also serves as a readable example of a plain
+DiscordPHP bot. Keep the code small, explicit and well commented.
+
 ## Stack
 
-| Component | Version (constraint) | Notes |
+| Component | Constraint | Notes |
 |---|---|---|
-| PHP | `^8.2` (prod: 8.4, local WSL: 8.3) | |
-| laracord/framework | `^2.5.2` | Latest stable. Pins Laravel Zero / Illuminate to **11.x** |
-| Laravel Zero / Illuminate | 11.x (transitive) | Cannot be raised without a new Laracord major |
-| team-reflex/discord-php | 10.x (transitive via Laracord) | |
-| deepl/deepl-php | `^2.0` | Was `deeplcom/deepl-php` ^1.16, which is abandoned |
+| PHP | `^8.3` (prod: 8.4, local WSL: 8.3, CI: 8.3–8.5) | Illuminate 13 requires 8.3 |
+| team-reflex/discord-php | `^10.74` | Gateway + REST. Needs ≥10.60 for `bulkOverwrite()` |
+| illuminate/database + filesystem | `^13.0` | Eloquent standalone (Capsule) + Laravel `Migrator` |
+| deepl/deepl-php | `^2.0` | `DeepLClient`. Uses Guzzle as its PSR-18 client |
+| guzzlehttp/guzzle | `^7.10` | 8.x is blocked: the DiscordPHP stack still needs `guzzlehttp/psr7` 2.x |
 | league/commonmark | `^2.10` | Discord Markdown → HTML before translation |
 | league/html-to-markdown | `^5.2` | DeepL HTML → Discord Markdown after translation |
-| laravel/pint (dev) | `^1.32` | Formatter. The existing code is **not** Pint-clean yet |
-| SQLite | `database.sqlite` (git-ignored) | Eloquent models |
+| vlucas/phpdotenv | `^5.6` | `.env` loading. Read values with `env()` (illuminate/support helper) |
+| monolog/monolog | `^3.9` | Logs to stdout, which the cron scripts redirect to `bot.log` |
+| phpunit/phpunit (dev) | `^12.0` | Unit tests |
+| laravel/pint (dev) | `^1.32` | Code style. CI fails on violations |
+| SQLite | | Git-ignored database file |
 
-CLI entrypoint: `rqtranslate` (`laracord` is the same file, kept from the skeleton).
+`php-http/discovery` is disabled as a Composer plugin on purpose. Otherwise it
+silently adds an HTTP client package to `composer.json`.
 
 ## Layout
 
 ```
+rqtranslate                         CLI entry: (no arg) | bot:boot | migrate | help
 app/
-  Bot.php                         Laracord app class (HTTP routes unused)
-  Events/MessageSent.php          MESSAGE_CREATE → autotranslate mode
+  Application.php                   bootstrap: .env, Monolog, Capsule, Migrator, CLI dispatch
+  Bot.php                           DiscordPHP client, COMMANDS + LISTENERS lists, command sync
+  Discord/SlashCommand.php          base: $name/$description/$options, definition(), handle(), reply()
+  Discord/EventListener.php         base: $event, __invoke → handle(...$args), logs exceptions
+  Discord/CommandOptions.php        sub command + dot-notation values from interaction options
+  Discord/Messages.php              notice() = green embed with bot as author, text() = plain
+  Events/MessageSent.php            MESSAGE_CREATE → autotranslate mode
   Events/MessageTranslateByIcon.php MESSAGE_REACTION_ADD → reaction mode, flag→language map
-  Models/GuildRegistered.php      table guild_registereds (guild_id unique)
-  Models/ChannelTranslate.php     table channel_translates (guild_id+channel_id unique)
-  Services/DeeplTranslate.php     DeepL wrapper: Markdown→HTML→DeepL→HTML, usage
-  Services/DiscordTools.php       splitMarkdown(): chunks ≤1900 chars, repairs open markers
-  SlashCommands/RQRegisterServer.php  /rq-register-server (register|status|usage)
+  Models/GuildRegistered.php        table guild_registereds (guild_id unique)
+  Models/ChannelTranslate.php       table channel_translates (guild_id+channel_id unique)
+  Services/DeeplTranslate.php       DeepL wrapper, language aliases, same-language check
+  Services/DiscordTools.php         splitMarkdown(): chunks ≤1900 chars, repairs open markers
+  SlashCommands/RQRegisterServer.php   /rq-register-server (register|status|usage)
   SlashCommands/RqChannelTranslate.php /rq-channel-translate (status|on|off|auto)
-  Traits/CheckServerPermission.php     isDiscordAllowed(): guild registered?
-  Traits/CheckBotChannelWritePermission.php  bot has View Channel + Send Messages?
-  Traits/HandlesMessageDispatchErrors.php    safeMessageDispatch() wrapper
-config/discord.php                intents, admins, prefix, HTTP server
-database/migrations/              schema
-linux-bot/                        run/check/stop scripts for cron-based hosting
+  Traits/HandlesMessageDispatchErrors.php safeMessageDispatch(), notify(), error logging
+  Traits/CheckServerPermission.php        isDiscordAllowed(): guild registered?
+  Traits/CheckBotChannelWritePermission.php bot has View Channel + Send Messages?
+database/migrations/                Laravel-style migrations
+tests/Unit/                         PHPUnit (no Discord/DeepL calls)
+linux-bot/                          run/check/stop scripts for cron-based hosting
+.github/workflows/ci.yml            Pint, PHPUnit, composer audit on PHP 8.3/8.4/8.5
 ```
 
 ## Data model
@@ -62,19 +76,27 @@ linux-bot/                        run/check/stop scripts for cron-based hosting
   - `autotranslate = false` → reaction mode (`target_channel_id` = source channel, language unused).
   - `autotranslate = true` → autotranslate to `target_channel_id` / `target_language`.
   - No row → translation disabled (`off` deletes the row).
+  - `target_language` stores what the user picked (e.g. `UA`). `DeeplTranslate::normalizeLanguage()`
+    maps it to DeepL's code at translation time.
+- `migrations`: the standard Laravel table. Old databases still list the removed
+  `users` / `personal_access_tokens` migrations, and their tables stay unused.
 
 ## Runtime flow
 
-**Autotranslate** (`MessageSent`): ignore the bot's own messages (author id ==
-`DISCORD_APPLICATION_ID`) → guild registered? → `channel_translates` row with
-`autotranslate=true`? → skip empty content → `DeeplTranslate::translate()` →
-`htmlToDiscordMarkdown()` → `splitMarkdown()` → send each chunk to the target
-channel with the header "Autotranslated from #channel".
+**Start** (`php rqtranslate`): load `.env` → check required keys → create the SQLite
+file if missing → run pending migrations → connect to Discord. On `init`: register
+`listenCommand` handlers, sync commands via `application->commands->bulkOverwrite()`,
+attach listeners.
 
-**Reaction** (`MessageTranslateByIcon`): ignore the bot's own reactions → guild
-registered? → skip if the channel is in autotranslate mode → map flag emoji to a DeepL
-language → fetch the message → skip empty content → translate → skip if
-DeepL detected the same language as the target → reply in chunks.
+**Autotranslate** (`MessageSent`): ignore own messages (`author->id === $discord->id`)
+→ guild registered? → `channel_translates` row with `autotranslate=true`? → skip empty
+content → translate → Markdown → split → send each chunk to the target channel as
+content plus an embed "Autotranslated from #channel".
+
+**Reaction** (`MessageTranslateByIcon`): ignore own reactions → guild registered? →
+skip if the channel is in autotranslate mode → map flag to a language → fetch the message →
+skip empty content → translate → skip if `isSameLanguage(detected, target)` →
+reply with plain text chunks.
 
 Note: reaction mode does **not** check for a `channel_translates` row. Any
 registered guild gets reaction translation in every channel unless that channel is
@@ -82,9 +104,10 @@ in autotranslate mode.
 
 ## Configuration (.env)
 
-Required: `DISCORD_TOKEN`, `DISCORD_APPLICATION_ID`, `DEEPL_API_KEY`, `REGISTER_TOKEN`.
-Optional: `APP_NAME`, `APP_ENV`, `DISCORD_BOT_DESCRIPTION`, `DISCORD_COMMAND_PREFIX`, `HTTP_SERVER`.
+Required: `DISCORD_TOKEN`, `DEEPL_API_KEY`, `REGISTER_TOKEN`.
+Optional: `DISCORD_APPLICATION_ID` (invite link only), `APP_ENV`, `DB_DATABASE`, `LOG_LEVEL`.
 `.env` and `.env.prod` are git-ignored and contain secrets: never commit or print them.
+`.env` belongs to a separate **dev bot application** (`RQTranslate-dev`), `.env.prod` to the production bot.
 
 Discord privileged intents needed: **Message Content**, **Server Members**.
 Invite permissions integer: `281600`.
@@ -93,30 +116,67 @@ Invite permissions integer: `281600`.
 
 - Development happens in WSL Ubuntu. On Windows the repo lives on `W:` =
   `\\wsl.localhost\Ubuntu`, which is `/home/chr/rqtranslate` inside WSL. Composer
-  is only installed in WSL, so run PHP and Composer commands there, e.g.
-  `wsl -d Ubuntu --cd /home/chr/rqtranslate -- composer …` (from Git Bash prefix
-  `MSYS_NO_PATHCONV=1`).
-- Install: `composer install`, `cp .env.example .env`, `php rqtranslate migrate`.
-- Run: `php rqtranslate bot:boot`. This connects to Discord with the configured
-  token, so don't run it with the production token while the prod bot is running.
-- Build PHAR: `php rqtranslate app:build` (config in `box.json`, output in `builds/`).
-- No automated tests exist. Verify manually in both translation modes.
-  Quick non-Discord check: bootstrap the app in a throwaway PHP script and call
-  `App\Services\DeeplTranslate` (`getUsage()`, `translate()`).
-- Commits: Conventional Commits (`feat:`, `fix:`, `chore(deps):` …).
+  is only installed in WSL. From Git Bash on Windows use
+  `MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu --cd /home/chr -- bash -c 'cd /home/chr/rqtranslate && …'`.
+  `wsl.exe` passes the command through another shell, so `$VAR` and `$?` get expanded
+  too early. For anything non-trivial, write a script file and run it with `bash`.
+- Pushing needs the SSH key in WSL (it has a passphrase, so no agent means no push from tools).
+- `composer test`, `composer lint`, `composer format`.
+- Manual check without Discord: create `new App\Application($basePath)` in a throwaway
+  script (loads `.env`), then call `App\Services\DeeplTranslate`.
+- Boot check: `timeout -s INT 30 php rqtranslate` with the **dev** `.env`. Look for
+  "Logged in as" and "Synchronized 2 slash command(s)".
+- Commits: Conventional Commits (`feat:`, `fix:`, `chore(deps):`, `refactor!:` …).
 
 ## Contributor guardrails
 
 - Prefer focused edits and avoid broad refactors.
-- Keep slash command names and option payloads backward compatible: Discord caches registered commands.
-- Wrap every Discord message send/reply in `safeMessageDispatch()`.
+- Keep slash command names, option names and choice values backward compatible: they are
+  stored in Discord and, for `language`, in the database.
+- New commands and listeners extend the base classes and are added to `Bot::COMMANDS` /
+  `Bot::LISTENERS` explicitly. Don't add auto-discovery.
+- Wrap every Discord send/reply in `safeMessageDispatch()` (or use `reply()` / `notify()`).
+- Answer every interaction. Interactions have no `reply()`: use `respondWithMessage()`
+  (done by `reply()`/`notify()`).
 - Always guard against the bot reacting to itself, to avoid infinite loops.
-- Never pass empty text to DeepL (see decisions).
-- Validate both translation modes before merging.
+- Never pass empty text to DeepL (deepl-php 2 throws).
+- Keep pure logic (parsing, splitting, language handling) testable without Discord,
+  and add unit tests for it.
+- Validate both translation modes on the dev bot before merging.
 
 ## Decisions
 
 Newest first. Add new entries at the top.
+
+### 2026-12 — Replace Laracord with plain DiscordPHP (branch `feat/discordphp`)
+- **Why:** Laracord's latest stable release (2.5.2, Jan 2025) pins Laravel/Illuminate 11,
+  which has been EOL since March 2026. Development continues only sporadically on `next`
+  (unreleased). DiscordPHP itself is very active (10.74 in Dec 2026). The bot uses only a
+  small part of Laracord, and the replacement is about 600 lines of glue code including comments.
+- **No other framework:** alternatives were checked in Dec 2026. Fenrir is a lower-level wrapper,
+  Hephaestus is an educational project, and nwilging/laravel-discord-bot only sends messages.
+  None of them is a better base than DiscordPHP directly.
+- **Eloquent kept** (standalone, Illuminate 13) so the models, migrations and the existing
+  SQLite databases (incl. the Laravel `migrations` table) carry over unchanged. DB path defaults
+  mirror Laracord: `APP_ENV=production` → `./database.sqlite`, else `./database/database.sqlite`.
+- **Migrations run automatically on start**, because the cron-based production host has no
+  deployment step that could run them.
+- **Command sync via `bulkOverwrite()`** (one idempotent PUT) instead of Laracord's
+  cache + diff logic. It also removes stale commands.
+- **Explicit `COMMANDS`/`LISTENERS` lists** instead of directory scanning: easier to read for
+  people using the repo as an example.
+- **Same look as before:** command replies are green embeds with the bot as author
+  (`Messages::notice`). Reaction translations are plain replies. Autotranslations are
+  content plus a header embed.
+- **Bot identity via `$discord->id`** instead of `DISCORD_APPLICATION_ID`, which is now optional.
+- **Voice client disabled** (`disableVoiceClient`): it is unused, and DiscordPHP otherwise
+  logs a libdave error on every start.
+- Removed: Laracord `User` model, `users`/`personal_access_tokens` migrations, `config/`,
+  `bootstrap/`, `box.json` (PHAR build), the `laracord` binary and the `!help` prefix command.
+- **Fixed along the way:** `ua` → DeepL `UK`. The same-language check compared `de` with `DE` and never matched.
+  "Not registered" and "missing permission" notices to interactions were posted publicly
+  and left the interaction unanswered. DeepL errors in autotranslate were uncaught.
+- Added PHPUnit tests, Pint formatting and a GitHub Actions CI workflow.
 
 ### 2026-12 — Dependency update (branch `chore/update-dependencies`)
 - **DeepL SDK: `deeplcom/deepl-php` 1.16 → `deepl/deepl-php` 2.0.** The old package
@@ -157,14 +217,10 @@ Newest first. Add new entries at the top.
 - **Bot self-detection via `DISCORD_APPLICATION_ID`.** This relies on bot user id ==
   application id, which is true for bots created after 2019.
 
+
 ## Known issues / ideas
 
-- `/rq-channel-translate auto` offers Ukrainian as `ua`, but DeepL's code is `UK`
-  (the reaction map uses `UK` correctly). Autotranslate to Ukrainian therefore fails
-  at DeepL. The fix would map `ua` → `UK` without changing the choice value, to keep
-  the command backward compatible.
-- `MessageSent` calls DeepL synchronously inside the event loop, and DeepL exceptions are not
-  caught there (only Discord I/O is wrapped).
-- The code base is not Pint-formatted (`vendor/bin/pint --test` reports style issues).
-- Error message in `RqChannelTranslate` refers to `/rq-channel-autotranslate`
-  (the actual name is `/rq-channel-translate`).
+- `MessageSent` / `MessageTranslateByIcon` call DeepL synchronously inside the event loop.
+  A slow DeepL response blocks the bot for that time. An async HTTP client would fix it.
+- `LICENSE.md` still carries the copyright line of the Laracord skeleton (Brandon Nifong).
+- Ideas: more languages and flags, per-guild usage statistics, an `/rq-translate` message context menu.
