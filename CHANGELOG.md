@@ -9,6 +9,8 @@ fails without one and uses the section as release notes.
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-06
+
 ### Added
 
 - `/rq-register-server status` shows the RQTranslate version. The version is also printed by
@@ -64,5 +66,6 @@ instead of the Laracord framework. Laracord pinned Laravel 11, which no longer r
 - **1.0.1** (2026-02-17): small fix.
 - **1.0** (2026-02-17): first production-ready version.
 
-[Unreleased]: https://github.com/chrRtg/rqtranslate/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/chrRtg/rqtranslate/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/chrRtg/rqtranslate/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/chrRtg/rqtranslate/releases/tag/v2.0.0
