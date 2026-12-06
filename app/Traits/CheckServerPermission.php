@@ -26,7 +26,7 @@ trait CheckServerPermission
         if (! $quiet && ($messageOrInteraction instanceof Interaction || $messageOrInteraction instanceof Message)) {
             $this->notify(
                 $messageOrInteraction,
-                "⚠️ Your server is not registered to use this.",
+                '⚠️ Your server is not registered to use this.',
                 'unauthorized_notify',
                 [
                     'guild_id' => $messageOrInteraction->guild_id,

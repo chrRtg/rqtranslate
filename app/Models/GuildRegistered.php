@@ -12,6 +12,6 @@ class GuildRegistered extends Model
      * @var array<string>
      */
     protected $fillable = [
-        'guild_id'
+        'guild_id',
     ];
 }

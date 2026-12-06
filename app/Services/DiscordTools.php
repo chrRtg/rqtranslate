@@ -7,8 +7,7 @@ use Illuminate\Support\Str;
 class DiscordTools
 {
     /**
-     * @param string $text
-     * @param int $limit Leave room for markers (default 1900)
+     * @param  int  $limit  Leave room for markers (default 1900)
      */
     public function splitMarkdown(string $text, int $limit = 1900): array
     {
@@ -19,10 +18,10 @@ class DiscordTools
         // Split into blocks, keeping the double newlines
         $blocks = preg_split('/(\n\n)/', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
         // Filter out empty strings but keep newlines
-        $blocks = array_values(array_filter($blocks, fn($b) => $b !== ''));
+        $blocks = array_values(array_filter($blocks, fn ($b) => $b !== ''));
 
         $chunks = [];
-        $currentChunk = "";
+        $currentChunk = '';
 
         for ($i = 0; $i < count($blocks); $i++) {
             $block = $blocks[$i];
@@ -34,22 +33,22 @@ class DiscordTools
                 $nextNextBlock = isset($blocks[$i + 2]) ? $blocks[$i + 2] : '';
 
                 // Calculate size of Header + Double Newline + First Paragraph
-                $headerSectionSize = Str::length($block . $nextBlock . $nextNextBlock);
+                $headerSectionSize = Str::length($block.$nextBlock.$nextNextBlock);
 
                 // If the current chunk is already somewhat full OR
                 // the header + its first paragraph won't fit in the remaining space...
                 $remainingSpace = $limit - Str::length($currentChunk);
 
                 if ($headerSectionSize > $remainingSpace || Str::length($currentChunk) > ($limit * 0.7)) {
-                    if (!empty(trim($currentChunk))) {
+                    if (! empty(trim($currentChunk))) {
                         $chunks[] = $this->repairMarkdown(trim($currentChunk));
-                        $currentChunk = "";
+                        $currentChunk = '';
                     }
                 }
             }
 
             // Normal additive logic
-            if (Str::length($currentChunk . $block) > $limit) {
+            if (Str::length($currentChunk.$block) > $limit) {
                 if (empty(trim($currentChunk))) {
                     // Force break a single massive block
                     $chunks[] = $this->repairMarkdown(Str::substr($block, 0, $limit));
@@ -63,7 +62,7 @@ class DiscordTools
             }
         }
 
-        if (!empty(trim($currentChunk))) {
+        if (! empty(trim($currentChunk))) {
             $chunks[] = $this->repairMarkdown(trim($currentChunk));
         }
 
@@ -81,6 +80,7 @@ class DiscordTools
                 $text .= $tag;
             }
         }
+
         return $text;
     }
 }

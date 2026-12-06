@@ -50,7 +50,6 @@ class MessageTranslateByIcon extends EventListener
         "\u{1F1FA}\u{1F1E6}" => 'UK',    // 🇺🇦 Ukraine
     ];
 
-
     public function handle(MessageReaction $reaction, Discord $discord): void
     {
         // Ignore the bot's own reactions, and guilds that are not registered.
