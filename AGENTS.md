@@ -123,6 +123,10 @@ Invite permissions integer: `281600`.
   `wsl.exe` passes the command through another shell, so `$VAR` and `$?` get expanded
   too early. For anything non-trivial, write a script file and run it with `bash`.
 - Pushing needs the SSH key in WSL (it has a passphrase, so no agent means no push from tools).
+  Alternative without the key: `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push https://github.com/chrRtg/rqtranslate.git <branch>`
+  (`gh` is installed and logged in inside WSL).
+- Git for Windows cannot see Unix exec bits on the `W:` share, so the local repo has
+  `core.fileMode=false`. Change exec bits only with `git update-index --chmod=+x` or from WSL git.
 - `composer test`, `composer lint`, `composer format`.
 - Manual check without Discord: create `new App\Application($basePath)` in a throwaway
   script (loads `.env`), then call `App\Services\DeeplTranslate`.
