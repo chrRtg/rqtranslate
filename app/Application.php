@@ -103,6 +103,8 @@ final class Application
             $this->logger->info("Migrated: {$migration}");
         }
 
+        $this->logger->info('Starting RQTranslate '.Version::current($this->basePath));
+
         (new Bot($this->logger, env('DISCORD_TOKEN')))->run();
 
         return 0;
@@ -121,8 +123,8 @@ final class Application
 
     private function help(): int
     {
+        $this->line('RQTranslate '.Version::current($this->basePath).' - Discord translation bot');
         $this->line(<<<'TXT'
-            RQTranslate - Discord translation bot
 
             Usage: php rqtranslate [command]
 

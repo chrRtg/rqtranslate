@@ -147,6 +147,9 @@ Invite permissions integer: `281600`.
 - Package contents are controlled by `export-ignore` in `.gitattributes`. A new dev-only
   file (tooling config, test fixtures) must be added there. Runtime files must not be.
 - The package never contains `.env`, `*.sqlite` or logs, so users can extract it over an installation.
+- The build writes the version (tag without `v`) to `VERSION` in the package. `App\Version::current()`
+  reads it, falls back to `git describe --tags --always --dirty` in a checkout, else `dev`. It is
+  shown by `/rq-register-server status`, `php rqtranslate help` and logged on start. `/VERSION` is gitignored.
 
 ## Contributor guardrails
 
