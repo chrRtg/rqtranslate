@@ -1,2 +1,11 @@
 * text=auto eol=lf
+
+# Left out of release packages, GitHub source archives and Composer dist
+# downloads: only needed to develop the bot, not to run it.
 /.github export-ignore
+/tests export-ignore
+/phpunit.xml export-ignore
+/.editorconfig export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/AGENTS.md export-ignore

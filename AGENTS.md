@@ -66,6 +66,8 @@ database/migrations/                Laravel-style migrations
 tests/Unit/                         PHPUnit (no Discord/DeepL calls)
 linux-bot/                          run/check/stop scripts for cron-based hosting
 .github/workflows/ci.yml            Pint, PHPUnit, composer audit on PHP 8.3/8.4/8.5
+.github/workflows/release.yml       on tag vX.Y.Z: test, build package, publish GitHub release
+CHANGELOG.md                        Keep a Changelog; source of the release notes
 ```
 
 ## Data model
@@ -128,6 +130,20 @@ Invite permissions integer: `281600`.
   "Logged in as" and "Synchronized 2 slash command(s)".
 - Commits: Conventional Commits (`feat:`, `fix:`, `chore(deps):`, `refactor!:` …).
 
+## Releases
+
+- Versioning: SemVer, tags `vX.Y.Z` (pre-releases `vX.Y.Z-rc.N`). The old local tags
+  `V1.0`, `1.01`, `V1.2.1` … are inconsistent and were never pushed; ignore them.
+- To release: move `## [Unreleased]` entries in `CHANGELOG.md` into `## [X.Y.Z] - date`,
+  merge to `main`, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
+- `release.yml` fails if the changelog section is missing. It tests on PHP 8.3 (lowest supported),
+  builds `rqtranslate-vX.Y.Z.tar.gz`/`.zip` (top folder `rqtranslate/`) from
+  `git archive` + `composer install --no-dev --optimize-autoloader`, smoke-tests
+  `php rqtranslate help`, and publishes the release with `SHA256SUMS`.
+- Package contents are controlled by `export-ignore` in `.gitattributes`. A new dev-only
+  file (tooling config, test fixtures) must be added there. Runtime files must not be.
+- The package never contains `.env`, `*.sqlite` or logs, so users can extract it over an installation.
+
 ## Contributor guardrails
 
 - Prefer focused edits and avoid broad refactors.
@@ -143,10 +159,23 @@ Invite permissions integer: `281600`.
 - Keep pure logic (parsing, splitting, language handling) testable without Discord,
   and add unit tests for it.
 - Validate both translation modes on the dev bot before merging.
+- Add user-visible changes to `## [Unreleased]` in `CHANGELOG.md` in the same PR.
+- Keep `rqtranslate` and `linux-bot/*.sh` executable in git (`git update-index --chmod=+x`).
 
 ## Decisions
 
 Newest first. Add new entries at the top.
+
+### 2026-12 — Release packages (branch `ci/release-workflow`)
+- **GitHub Releases with a ready-to-run archive incl. `vendor/`**, built by Actions on tag push.
+  The production host is a restricted cron host. Users should not need Composer or Git there.
+- **Not chosen:** PHAR (config, DB, migrations and cron scripts would still live outside it,
+  and paths inside a PHAR are fragile), and a Docker image (useless on the cron host, can be added later).
+  Packagist (`composer create-project`) is a possible addition and needs no code change.
+- Release notes come from `CHANGELOG.md` rather than generated commit lists, so breaking
+  changes and upgrade steps are written for operators.
+- First release of the DiscordPHP version is **v2.0.0** (breaking: PHP 8.3, Laracord commands removed).
+- The executable bit was missing in git for `rqtranslate` and `linux-bot/*.sh` and has been fixed.
 
 ### 2026-12 — Replace Laracord with plain DiscordPHP (branch `feat/discordphp`)
 - **Why:** Laracord's latest stable release (2.5.2, Jan 2025) pins Laravel/Illuminate 11,

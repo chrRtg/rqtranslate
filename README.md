@@ -50,10 +50,25 @@ In the Discord developer portal, enable these **Privileged Gateway Intents** und
 
 ### 2) Install
 
+**From a release package (recommended for running the bot).** Every
+[release](https://github.com/chrRtg/rqtranslate/releases) has a ready-to-run archive that includes all
+dependencies, so the server needs neither Composer nor Git:
+
+```bash
+curl -LO https://github.com/chrRtg/rqtranslate/releases/download/v2.0.0/rqtranslate-v2.0.0.tar.gz
+tar -xzf rqtranslate-v2.0.0.tar.gz     # creates ./rqtranslate
+cd rqtranslate
+cp .env.example .env
+```
+
+`SHA256SUMS` in the release lets you verify the download (`sha256sum -c SHA256SUMS --ignore-missing`).
+
+**From source (for development).**
+
 ```bash
 git clone https://github.com/chrRtg/rqtranslate.git
 cd rqtranslate
-composer install --no-dev
+composer install
 cp .env.example .env
 ```
 
@@ -96,8 +111,7 @@ On hosts without systemd or supervisor, the scripts in `linux-bot/` keep the bot
 - `linux-bot/checkbot.sh`: reports whether the bot is running, dead or offline.
 - `linux-bot/stopbot.sh`: stops the bot and removes the pid file.
 
-Adjust `BOT_DIR` and `PHP_BIN` at the top of the scripts, make them executable (`chmod +x linux-bot/*.sh`)
-and run the watchdog every minute:
+Adjust `BOT_DIR` and `PHP_BIN` at the top of the scripts and run the watchdog every minute:
 
 ```cron
 * * * * * /home/www/discordbots/rqtranslate/linux-bot/runbot.sh
@@ -184,15 +198,39 @@ There are no automated tests that talk to Discord. Before you open a pull reques
 test server with a separate bot application. Notes on architecture, decisions and conventions for contributors
 (and AI coding agents) are in [AGENTS.md](AGENTS.md).
 
-## Upgrading from the Laracord based version
+### Releasing
 
-Up to early 2026 the bot was built on [Laracord](https://github.com/laracord/framework). To upgrade:
+1. Move the entries under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) into a new section
+   `## [X.Y.Z] - YYYY-MM-DD` and merge that into `main`.
+2. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-1. Make sure the server runs **PHP 8.3+**.
-2. `git pull` and `composer install --no-dev`.
-3. Start the bot as before. `.env` and the SQLite database are reused, and pending migrations run on start.
+The [release workflow](.github/workflows/release.yml) then runs the tests and builds
+`rqtranslate-vX.Y.Z.tar.gz`/`.zip` with production dependencies. It publishes a GitHub release with
+the changelog section as release notes. Tags like `vX.Y.Z-rc.1` become pre-releases. Files marked
+`export-ignore` in `.gitattributes` (tests, CI, dev configs) are not part of the package.
 
-The Laracord commands (`app:build`, `bot:admin`, `tinker`, …) and the `laracord` binary no longer exist.
+## Updating
+
+Read the [CHANGELOG](CHANGELOG.md) first: breaking changes and upgrade steps are listed there. Then:
+
+```bash
+cd /home/www/discordbots                 # the directory that contains rqtranslate/
+rqtranslate/linux-bot/stopbot.sh
+rm -rf rqtranslate/vendor                # drop packages the new version no longer uses
+tar -xzf rqtranslate-vX.Y.Z.tar.gz       # extracts over rqtranslate/
+rqtranslate/linux-bot/runbot.sh          # or wait for the cron watchdog
+```
+
+The archive contains no `.env`, database or log files, so nothing of yours is overwritten.
+Pending database migrations run on start.
+
+With a Git checkout instead: `git pull && composer install --no-dev`.
+
+### Upgrading from 1.x (Laracord based)
+
+Up to early 2026 the bot was built on [Laracord](https://github.com/laracord/framework). Version 2.0 needs
+**PHP 8.3+**. The Laracord commands (`app:build`, `bot:admin`, `tinker`, …) and the `laracord` binary no
+longer exist. Everything else, including `.env`, the database and the cron scripts, keeps working.
 
 ## Troubleshooting
 
