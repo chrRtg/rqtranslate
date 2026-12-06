@@ -61,9 +61,12 @@ jobs:
           mkdir -p dist/rqtranslate
           git archive HEAD | tar -x -C dist/rqtranslate
           cp -R vendor dist/rqtranslate/
+          # The bot reports this in /rq-register-server status and its log.
+          echo "$VERSION" > dist/rqtranslate/VERSION
 
           # Smoke test: the packaged bot must at least start its CLI.
-          php dist/rqtranslate/rqtranslate help
+          php dist/rqtranslate/rqtranslate help | tee help.txt
+          grep -q "RQTranslate $VERSION " help.txt
 
           NAME="rqtranslate-v$VERSION"
           cd dist

@@ -1,4 +1,5 @@
 /vendor
+/VERSION
 *.sqlite
 .env
 .env.prod

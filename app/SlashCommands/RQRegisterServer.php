@@ -6,6 +6,7 @@ use App\Discord\CommandOptions;
 use App\Discord\SlashCommand;
 use App\Models\GuildRegistered;
 use App\Services\DeeplTranslate;
+use App\Version;
 use Discord\Parts\Application\Command\Option;
 use Discord\Parts\Interactions\Interaction;
 
@@ -24,7 +25,7 @@ class RQRegisterServer extends SlashCommand
     protected array $options = [
         [
             'name' => 'status',
-            'description' => 'View the current registration status and usage for this server.',
+            'description' => 'View the registration status of this server and the RQTranslate version.',
             'type' => Option::SUB_COMMAND,
         ],
         [
@@ -84,13 +85,13 @@ class RQRegisterServer extends SlashCommand
     {
         $registered = GuildRegistered::where('guild_id', $interaction->guild_id)->exists();
 
-        return $this->reply(
-            $interaction,
-            $registered
-                ? 'Your server is registered with RQTranslate. You can use translation features in this server.'
-                : 'Your server is not registered with RQTranslate. Please register your server to access translation features.',
-            'status',
-        );
+        $text = $registered
+            ? 'Your server is registered with RQTranslate. You can use translation features in this server.'
+            : 'Your server is not registered with RQTranslate. Please register your server to access translation features.';
+
+        $lines = [$text, 'RQTranslate version: '.Version::current()];
+
+        return $this->reply($interaction, implode("\n", $lines), 'status');
     }
 
     private function usage(Interaction $interaction): mixed

@@ -9,6 +9,11 @@ fails without one and uses the section as release notes.
 
 ## [Unreleased]
 
+### Added
+
+- `/rq-register-server status` shows the RQTranslate version. The version is also printed by
+  `php rqtranslate help` and logged on start. Release packages carry it in a `VERSION` file.
+
 ## [2.0.0] - 2026-12-06
 
 RQTranslate now runs on plain [DiscordPHP](https://github.com/discord-php/DiscordPHP)
