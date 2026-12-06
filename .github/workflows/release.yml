@@ -1,0 +1,87 @@
+name: Release
+
+# Push a version tag to publish a release:
+#   git tag v2.0.0 && git push origin v2.0.0
+# Tags with a suffix (v2.1.0-rc.1) are published as pre-releases.
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          # Lowest supported version: the packaged vendor/ must run there.
+          php-version: '8.3'
+          extensions: curl, json, mbstring, pdo_sqlite, zlib
+          coverage: none
+
+      - name: Check version and changelog
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          if ! grep -q "^## \[$VERSION\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no section '## [$VERSION]'"
+            exit 1
+          fi
+          # Release notes = the changelog section of this version
+          awk -v head="## [$VERSION]" '
+            index($0, head) == 1 { found = 1; next }
+            found && index($0, "## ") == 1 { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "::error::The CHANGELOG.md section for $VERSION is empty"
+            exit 1
+          fi
+
+      - name: Test
+        run: |
+          composer validate --strict
+          composer install --no-interaction --no-progress --prefer-dist
+          composer lint
+          composer test
+
+      - name: Build package
+        run: |
+          composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist
+
+          # Source files come from git archive, so .gitattributes export-ignore
+          # decides what is left out (tests, CI, dev configs, AGENTS.md).
+          mkdir -p dist/rqtranslate
+          git archive HEAD | tar -x -C dist/rqtranslate
+          cp -R vendor dist/rqtranslate/
+
+          # Smoke test: the packaged bot must at least start its CLI.
+          php dist/rqtranslate/rqtranslate help
+
+          NAME="rqtranslate-v$VERSION"
+          cd dist
+          tar -czf "$NAME.tar.gz" rqtranslate
+          zip -qr "$NAME.zip" rqtranslate
+          sha256sum "$NAME.tar.gz" "$NAME.zip" > SHA256SUMS
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRERELEASE=""
+          case "$VERSION" in *-*) PRERELEASE="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" \
+            dist/rqtranslate-v$VERSION.tar.gz \
+            dist/rqtranslate-v$VERSION.zip \
+            dist/SHA256SUMS \
+            --title "RQTranslate $GITHUB_REF_NAME" \
+            --notes-file release-notes.md \
+            --verify-tag \
+            $PRERELEASE
